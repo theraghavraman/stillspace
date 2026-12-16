@@ -1,0 +1,28 @@
+name: Emulator
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          sudo chmod 666 /dev/kvm
+          gh release download -p Stillspace.apk -p SHA256SUMS
+          sha256sum -c SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          script: python3 smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: screens/
