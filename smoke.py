@@ -8,7 +8,7 @@ def shell(cmd):
     return adb('shell', cmd).decode()
 def launch():
     print(shell('am start -W -n '+pkg+'/.Main'))
-    time.sleep(3)
+    time.sleep(8)
 def inspect(name):
     time.sleep(1)
     (screens/(name+'.png')).write_bytes(adb('exec-out','screencap','-p'))
@@ -33,6 +33,7 @@ try:
             break
         shell('input swipe 500 1600 500 600 400')
         nodes=inspect('scroll'+str(i))
+    assert i < 3 and any(n['text']=='Skip for now' for n in nodes)
     nodes=inspect('today')
     tap(nodes,'Breathe')
     nodes=inspect('breathing')
@@ -42,6 +43,7 @@ try:
     shell('am force-stop '+pkg)
     launch()
     nodes=inspect('restarted')
+    assert any(n['text']=='Today' for n in nodes)
     assert not any(n['text']=='Skip for now' for n in nodes)
 finally:
     print(shell("logcat -d -s AndroidRuntime:E chromium:E")[-2500:])
