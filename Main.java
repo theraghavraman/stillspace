@@ -23,6 +23,11 @@ public class Main extends Activity {
         android.widget.FrameLayout container = new android.widget.FrameLayout(this);
         container.addView(web);
         setContentView(container);
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            getWindow().getInsetsController().setSystemBarsAppearance(
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+        }
         container.setOnApplyWindowInsetsListener((view, insets) -> {
             if (android.os.Build.VERSION.SDK_INT >= 35)
                 view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),

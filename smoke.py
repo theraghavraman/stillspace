@@ -27,6 +27,8 @@ shell('logcat -c')
 try:
     launch()
     nodes=inspect('launch')
+    shell('input swipe 500 1600 500 650 500')
+    nodes=inspect('setup')
     for i in range(3):
         if any(n['text']=='Skip for now' for n in nodes):
             tap(nodes,'Skip for now')
@@ -35,6 +37,8 @@ try:
         nodes=inspect('scroll'+str(i))
     assert i < 3 and any(n['text']=='Skip for now' for n in nodes)
     nodes=inspect('today')
+    assert any(n['text']=='Make time for you' for n in nodes)
+    assert not any(n['text']=='Make it yours' for n in nodes)
     tap(nodes,'Breathe')
     nodes=inspect('breathing')
     tap(nodes,'Start')
@@ -43,6 +47,10 @@ try:
     shell('am force-stop '+pkg)
     launch()
     nodes=inspect('restarted')
+    for i in range(5):
+        if any(n['text']=='Today' for n in nodes): break
+        nodes=inspect('retry'+str(i))
+    assert not any(n['text']=='Make it yours' for n in nodes)
     assert any(n['text']=='Today' for n in nodes)
     assert not any(n['text']=='Skip for now' for n in nodes)
 finally:
