@@ -1,0 +1,41 @@
+name: Android
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and package
+        run: |
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          jar="$ANDROID_HOME/platforms/android-35/android.jar"
+          if [[ ! -f "$jar" || ! -x "$ANDROID_HOME/build-tools/35.0.0/d8" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          mkdir classes
+          javac -source 8 -target 8 -classpath "$jar" -d classes Main.java
+          d8 --lib "$jar" --min-api 26 $(find classes -name '*.class')
+          aapt2 compile --dir res -o resources.zip
+          aapt2 link -I "$jar" --manifest AndroidManifest.xml -A assets -o raw.apk resources.zip
+          zip raw.apk classes.dex
+          zipalign -f 4 raw.apk aligned.apk
+      - name: Sign and verify
+        env:
+          KEY: ${{ secrets.APK_KEY }}
+          PASS: ${{ secrets.APK_PASS }}
+        run: |
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          echo "$KEY" | base64 -d > "$RUNNER_TEMP/key.p12"
+          apksigner sign --ks "$RUNNER_TEMP/key.p12" --ks-pass env:PASS --out Stillspace.apk aligned.apk
+          apksigner verify --verbose Stillspace.apk
+          sha256sum Stillspace.apk > SHA256SUMS
+      - name: Publish
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" Stillspace.apk SHA256SUMS --title "Stillspace $GITHUB_REF_NAME" --notes "Download Stillspace.apk for Android 8 or later. Use a current Android System WebView. English voice guidance uses your Android speech engine."
