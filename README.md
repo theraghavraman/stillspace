@@ -6,7 +6,7 @@
 ## Find a practice
 - **Meditate** with guided sessions or set a timer for your own practice.
 - **Breathe** along with visual cues and choose a rhythm that feels comfortable.
-- **Wind down** with a personal mix of ambient sounds.
+- **Listen** to 19 sounds made on your device, from rain and birdsong to soft noise and theta waves. Layer them into your own mix and set a sleep timer.
 - **Reflect** with mood check-ins, gratitude entries and a record of your sessions.
 
 ## Install on Android
