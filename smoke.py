@@ -84,6 +84,10 @@ try:
     tap(nodes,'Rain Steady and soft',limit=2080)
     nodes=inspect('rainoff')
     assert not has(nodes,'1 sound playing')
+    # Back from Sounds returns to Today instead of closing the app.
+    shell('input keyevent KEYCODE_BACK')
+    nodes=inspect('back')
+    assert has(nodes,'Make time for you')
     shell('am force-stop '+pkg)
     launch()
     nodes=inspect('restarted')

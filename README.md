@@ -14,6 +14,8 @@ Use Android 8.0 or newer with an up-to-date Android System WebView. Open the APK
 
 For spoken guidance, install an English voice in your device’s text-to-speech settings. Choose an offline voice for use without connectivity.
 
+With Appearance set to System, Stillspace follows your phone’s dark mode, and the status and navigation bars match the app. The back button closes the menu or player first, then returns to Today, then leaves the app.
+
 ## Your data
 Stillspace has no account or server. The APK requests no internet permission. Android’s speech engine handles spoken guidance under its own settings. Journal entries and preferences stay in local app storage. Export a JSON backup from settings before clearing storage, uninstalling or switching devices. Keep exported files private.
 
