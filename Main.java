@@ -1,8 +1,17 @@
 package io.github.theraghavraman.stillspace;
 
 import android.app.Activity;
+import android.app.AlarmManager;
 import android.app.AlertDialog;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
@@ -15,12 +24,14 @@ import android.webkit.*;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 import java.io.OutputStream;
+import java.util.Calendar;
 import java.util.Locale;
 
 public class Main extends Activity {
     static final String PAGE = "file:///android_asset/index.html";
     // Match the page's light and dark backgrounds so the system bars and first frame blend in.
     static final int LIGHT = 0xFFF7F6F1, DARK = 0xFF14221F;
+    static final String NOTIFY = "android.permission.POST_NOTIFICATIONS";
 
     WebView web;
     FrameLayout container;
@@ -167,6 +178,26 @@ public class Main extends Activity {
             if (ttsReady) voice.stop();
         }
         @JavascriptInterface public boolean night() { return Main.this.night(); }
+        // WebView has no screen wake lock, so keep the screen on while a timer, breathing or guided session runs.
+        @JavascriptInterface public void awake(boolean on) {
+            runOnUiThread(() -> {
+                if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
+        }
+        // Daily reminder at a minute of the day, or -1 to turn it off.
+        @JavascriptInterface public void remind(int minute) {
+            runOnUiThread(() -> {
+                prefs(Main.this).edit().putInt("remind", minute).apply();
+                Reminder.schedule(Main.this);
+                if (minute < 0) return;
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(NOTIFY) != PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{NOTIFY}, 3);
+                else if (!getSystemService(NotificationManager.class).areNotificationsEnabled()) remindBlocked();
+            });
+        }
+        // The reminder skips days with practice already logged.
+        @JavascriptInterface public void practiced() { prefs(Main.this).edit().putString("day", today()).apply(); }
         @JavascriptInterface public void theme(boolean dark) {
             runOnUiThread(() -> {
                 appDark = dark;
@@ -185,6 +216,70 @@ public class Main extends Activity {
                     Toast.makeText(Main.this, "No app is available to save files", Toast.LENGTH_LONG).show();
                 }
             });
+        }
+    }
+
+    void remindBlocked() {
+        web.evaluateJavascript("window.ssRemindBlocked&&window.ssRemindBlocked()", null);
+    }
+
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        if (code == 3 && (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED)) remindBlocked();
+    }
+
+    static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("stillspace", Context.MODE_PRIVATE);
+    }
+
+    static String today() {
+        Calendar d = Calendar.getInstance();
+        return d.get(Calendar.YEAR) + "-" + d.get(Calendar.DAY_OF_YEAR);
+    }
+
+    // Fires once a day near the chosen time, posts a gentle notification and books the next day.
+    public static class Reminder extends BroadcastReceiver {
+        public void onReceive(Context c, Intent intent) {
+            schedule(c);
+            if (prefs(c).getInt("remind", -1) < 0 || today().equals(prefs(c).getString("day", ""))) return;
+            NotificationManager nm = c.getSystemService(NotificationManager.class);
+            if (!nm.areNotificationsEnabled()) return;
+            nm.createNotificationChannel(new NotificationChannel("remind", "Daily reminder", NotificationManager.IMPORTANCE_DEFAULT));
+            Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+            Notification.Builder note = new Notification.Builder(c, "remind")
+                .setSmallIcon(c.getResources().getIdentifier("notify", "drawable", c.getPackageName()))
+                .setColor(0xFF184D45)
+                .setContentTitle("A moment for you")
+                .setContentText("A few slow breaths can reset your day.")
+                .setAutoCancel(true);
+            if (open != null) note.setContentIntent(PendingIntent.getActivity(c, 1, open, PendingIntent.FLAG_IMMUTABLE));
+            nm.notify(1, note.build());
+        }
+
+        // An inexact daily window needs no exact-alarm permission and saves battery.
+        static void schedule(Context c) {
+            AlarmManager alarms = c.getSystemService(AlarmManager.class);
+            PendingIntent pending = PendingIntent.getBroadcast(c, 0, new Intent(c, Reminder.class),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            alarms.cancel(pending);
+            int minute = prefs(c).getInt("remind", -1);
+            if (minute < 0) return;
+            Calendar at = Calendar.getInstance();
+            at.set(Calendar.HOUR_OF_DAY, minute / 60);
+            at.set(Calendar.MINUTE, minute % 60);
+            at.set(Calendar.SECOND, 0);
+            at.set(Calendar.MILLISECOND, 0);
+            if (at.getTimeInMillis() <= System.currentTimeMillis() + 60000) at.add(Calendar.DATE, 1);
+            alarms.setWindow(AlarmManager.RTC_WAKEUP, at.getTimeInMillis(), 10 * 60000, pending);
+        }
+    }
+
+    // Books the reminder again after a restart, an app update or a time zone change.
+    public static class Restore extends BroadcastReceiver {
+        public void onReceive(Context c, Intent intent) {
+            String action = intent.getAction();
+            if (Intent.ACTION_BOOT_COMPLETED.equals(action) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)
+                || Intent.ACTION_TIMEZONE_CHANGED.equals(action) || Intent.ACTION_TIME_CHANGED.equals(action))
+                Reminder.schedule(c);
         }
     }
 
