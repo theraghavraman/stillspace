@@ -10,6 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - run: node --test test/saves.test.js
       - name: Compile and package
         run: |
           export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
@@ -18,7 +19,7 @@ jobs:
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           fi
           mkdir classes
-          javac -source 8 -target 8 -classpath "$jar" -d classes Main.java
+          javac -source 8 -target 8 -classpath "$jar" -d classes Main.java Saves.java
           d8 --lib "$jar" --min-api 26 $(find classes -name '*.class')
           aapt2 compile --dir res -o resources.zip
           aapt2 link -I "$jar" --manifest AndroidManifest.xml -A assets -o raw.apk resources.zip

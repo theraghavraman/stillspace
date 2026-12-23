@@ -450,8 +450,43 @@ const KEY='mindfulness-app-v1';
 let sysNight=null;try{if(window.Stillspace&&Stillspace.night)sysNight=!!Stillspace.night();}catch(e){}
 const isDark=()=>S.theme==='dark'||S.theme==='auto'&&(sysNight!==null?sysNight:matchMedia('(prefers-color-scheme:dark)').matches);
 const validClock=v=>typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v)?v:'08:00';
-function save(){try{localStorage.setItem(KEY,JSON.stringify({theme:S.theme,name:S.name,savedMix:S.savedMix,sampleAdded:S.sampleAdded,goal:S.goal,goals:[...S.goals],onb:S.onb,favs:[...S.favs],done:[...S.done],log:S.log,moods:S.moods.map(m=>({...m,t:m.t.getTime()})),grat:S.grat.map(g=>({...g,t:g.t.getTime()})),badges:[...S.badges],cycles:S.cycles,voice:S.voice,voiceName:S.voiceName,rate:S.rate,bellF:S.bellF,hap:S.hap,mvol:S.mvol,remind:S.remind,remindAt:S.remindAt}));}catch(e){if($('storageStatus'))$('storageStatus').textContent='Storage is unavailable on this device. Export a backup before closing.';}}
-function restore(){try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(!d)return;Object.assign(S,{theme:['auto','light','dark'].includes(d.theme)?d.theme:'auto',name:typeof d.name==='string'?d.name.slice(0,40):'',savedMix:d.savedMix||null,sampleAdded:!!d.sampleAdded,goal:d.goal||10,onb:!!d.onb,log:d.log||[],cycles:d.cycles||0,voice:d.voice!==false,voiceName:d.voiceName||'',rate:d.rate||0.85,bellF:d.bellF||220,hap:d.hap!==false,mvol:d.mvol??80,remind:!!d.remind,remindAt:validClock(d.remindAt)});S.goals=new Set(d.goals||[]);S.favs=new Set(d.favs||[]);S.done=new Set(d.done||[]);S.badges=new Set(d.badges||[]);S.moods=(d.moods||[]).map(m=>({...m,t:new Date(m.t)}));S.grat=(d.grat||[]).map(g=>({...g,t:new Date(g.t)}));}catch(e){}}
+// ---- saving, on this device only. In the Android app the main copy is a file in the app's private folder, which a crash cannot leave
+// half written (Saves.java), and the page's own storage has a second one. In a browser the page's storage is the main copy.
+// Either way the copy from the last start is kept too, in case the others are damaged.
+const KEEP=(()=>{
+ const disk=window.Stillspace&&Stillspace.saveText?Stillspace:null,FILE={'':'entries','.last':'entries-last','.damaged':'entries-damaged'};
+ const page={get(k){try{return localStorage.getItem(k);}catch(e){return null;}},set(k,t){try{if(t==null)localStorage.removeItem(k);else localStorage.setItem(k,t);return true;}catch(e){return false;}}};
+ return {copies:n=>[disk&&disk.loadText(FILE[n]),page.get(KEY+n)].filter(Boolean),
+  put(n,t){let ok=disk&&n&&t!=null?true:page.set(KEY+n,t);if(!ok&&!n&&!disk){page.set(KEY+'.last',null);ok=page.set(KEY,t);}return disk?(t==null?disk.removeText(FILE[n]):disk.saveText(FILE[n],t)):ok;}};
+})();
+const NOT_SAVED='Not saved. Free up some space, or export a backup from Progress & settings.';
+let saveNo=0,savedText='',saveFailed=false,saveTrouble=null; // saveTrouble: 'recovered' (an earlier copy was used) or 'lost' (nothing could be read)
+function stateText(){return JSON.stringify({theme:S.theme,name:S.name,savedMix:S.savedMix,sampleAdded:S.sampleAdded,goal:S.goal,goals:[...S.goals],onb:S.onb,favs:[...S.favs],done:[...S.done],log:S.log,moods:S.moods.map(m=>({...m,t:m.t.getTime()})),grat:S.grat.map(g=>({...g,t:g.t.getTime()})),badges:[...S.badges],cycles:S.cycles,voice:S.voice,voiceName:S.voiceName,rate:S.rate,bellF:S.bellF,hap:S.hap,mvol:S.mvol,remind:S.remind,remindAt:S.remindAt});}
+function save(){
+ const text=stateText();if(text===savedText)return true;
+ const ok=KEEP.put('','{"rev":'+(++saveNo)+','+text.slice(1)),was=saveFailed;savedText=ok?text:'';saveFailed=!ok;
+ if(ok!==!was)$('storageStatus').textContent=ok?'':'This device is not saving your entries. Free up some space, or export a backup before closing.';
+ if(!ok&&!was)toast(NOT_SAVED);
+ return ok;
+}
+function readSave(text){
+ let d;try{d=JSON.parse(text);}catch(e){return null;}
+ if(!d||typeof d!=='object'||Array.isArray(d))return null;
+ return ['log','moods','grat','goals','favs','done','badges'].every(k=>d[k]==null||Array.isArray(d[k]))?d:null;
+}
+function restore(){
+ const main=KEEP.copies(''),opened=main.map(readSave).filter(Boolean),all=opened.length?opened:KEEP.copies('.last').map(readSave).filter(Boolean);
+ const d=all.sort((a,b)=>(+b.rev||0)-(+a.rev||0))[0]; // the newest one that can be read
+ if(main.length&&!opened.length)saveTrouble=d?'recovered':'lost';
+ if(!d){if(main.length)KEEP.put('.damaged',main[0]);return;}
+ const num=(v,def)=>typeof v==='number'&&Number.isFinite(v)?v:def,str=v=>typeof v==='string'?v:'',rows=(a,ok)=>(a||[]).filter(x=>x&&typeof x==='object'&&ok(x));
+ saveNo=num(d.rev,0);
+ Object.assign(S,{theme:['auto','light','dark'].includes(d.theme)?d.theme:'auto',name:str(d.name).slice(0,40),savedMix:d.savedMix&&typeof d.savedMix==='object'?d.savedMix:null,sampleAdded:!!d.sampleAdded,goal:num(d.goal,0)||10,onb:!!d.onb,cycles:num(d.cycles,0),voice:d.voice!==false,voiceName:str(d.voiceName),rate:num(d.rate,0)||0.85,bellF:num(d.bellF,0)||220,hap:d.hap!==false,mvol:num(d.mvol,80),remind:!!d.remind,remindAt:validClock(d.remindAt),
+  goals:new Set(d.goals||[]),favs:new Set(d.favs||[]),done:new Set(d.done||[]),badges:new Set(d.badges||[]),
+  log:rows(d.log,l=>num(l.mins,0)>0),moods:rows(d.moods,m=>num(m.t,-1)>=0&&num(m.v,0)>0).map(m=>({...m,t:new Date(m.t)})),grat:rows(d.grat,g=>num(g.t,-1)>=0&&typeof g.text==='string').map(g=>({...g,t:new Date(g.t)}))});
+ KEEP.put('.last',JSON.stringify(d));
+}
+// ---- end of saving
 let AC,master;const BUFS={},live={};
 function ac(){if(!AC){AC=new(window.AudioContext||window.webkitAudioContext)();master=AC.createGain();master.gain.value=S.mvol/100;const limiter=AC.createDynamicsCompressor();limiter.threshold.value=-9;limiter.knee.value=12;limiter.ratio.value=12;master.connect(limiter).connect(AC.destination);}if(AC.state==='suspended')AC.resume();return AC;}
 function buf(type){if(BUFS[type])return BUFS[type];const a=ac(),len=a.sampleRate*6,N=Math.floor(a.sampleRate*0.5),g=new Float32Array(len+N);let last=0,b0=0,b1=0,b2=0;for(let i=0;i<len+N;i++){const w=Math.random()*2-1;if(type==='brown'){last=(last+0.02*w)/1.02;g[i]=last*3.5;}else if(type==='pink'){b0=0.99765*b0+w*0.099046;b1=0.963*b1+w*0.2965164;b2=0.57*b2+w*1.0526913;g[i]=(b0+b1+b2+w*0.1848)*0.11;}else g[i]=w*0.5;}const b=a.createBuffer(1,len,a.sampleRate),d=b.getChannelData(0);for(let i=0;i<len;i++){if(i<N){const t=i/N;d[i]=g[len+i]*(1-t)+g[i]*t;}else d[i]=g[i];}return BUFS[type]=b;}
@@ -495,7 +530,7 @@ if(window.Stillspace && !window.speechSynthesis){
 const hasSpeech='speechSynthesis' in window;
 function say(text,slow){if(!hasSpeech||!S.voice)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.rate=S.rate*(slow?0.9:1);u.pitch=0.95;const vs=speechSynthesis.getVoices();const v=(S.voiceName&&vs.find(v=>v.name===S.voiceName))||vs.find(v=>/^en/i.test(v.lang)&&/natural|samantha|serena|female|aria|jenny/i.test(v.name))||vs.find(v=>/^en/i.test(v.lang));if(v)u.voice=v;speechSynthesis.speak(u);}catch(e){}}
 let tq=[],tqT=null,toastT;
-function toast(m){tq.push(m);clearTimeout(tqT);tqT=setTimeout(()=>{const t=$('toast');t.textContent=tq.join(' · ');tq=[];t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',4000);},0);}
+function toast(m){if(saveFailed&&/ saved$/.test(m))m=NOT_SAVED;if(tq.includes(m))return;tq.push(m);clearTimeout(tqT);tqT=setTimeout(()=>{const t=$('toast');t.textContent=tq.join(' · ');tq=[];t.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>t.style.display='none',4000);},0);}
 const total=()=>S.log.reduce((a,l)=>a+l.mins,0);
 const minsOn=k=>S.log.filter(l=>l.d===k).reduce((a,l)=>a+l.mins,0);
 const dayset=()=>new Set(S.log.map(l=>l.d));
@@ -676,7 +711,7 @@ function validatedBackup(d){
 function stopAllPractice(){if(playing)pause();if(cur){cur=null;heard=0;el=ci=0;$('player').style.display='none';}if(bOn){clearTimeout(bT);clearInterval(bTick);bOn=false;$('bGo').textContent='Start';$('bRounds').disabled=false;$('bCount').textContent='';$('bPhase').textContent='Ready';$('bCycles').textContent='Pick a pattern and press start';$('bCircle').style.transform='scale(1)';renderPats();}if(tOn){clearInterval(tIv);tOn=tPaused=false;tWarm=0;tLeft=tTot;timerControls(false);tBtn('Start','ti-player-play');$('tState').textContent='Ready';tRender();}wakeOff();if(hasSpeech)speechSynthesis.cancel();$('mixStop').click();}
 $('importData').onclick=()=>$('backupFile').click();$('backupFile').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;try{if(file.size>20*1024*1024)throw new Error('Backup must be under 20 MB.');const data=validatedBackup(JSON.parse(await file.text()));if(!confirm('Replace your current practice history, journal and settings with this backup? Export your current data first if needed.'))return;stopAllPractice();Object.assign(S,data);settingsSync();syncRemind();renderOnb();renderAll();checkBadges();show('today');toast('Backup restored');}catch(err){toast(err.message||'Could not import backup');}};
 const oldSample=$('sample').onclick;$('sample').onclick=()=>{if(S.sampleAdded||!confirm('Add clearly synthetic example sessions and check-ins to your personal history?'))return;S.sampleAdded=true;oldSample();save();};
-$('reset').onclick=()=>{if(!confirm('Delete all practice history, journal entries, favorites, saved mixes and settings? This cannot be undone without a backup.'))return;stopAllPractice();Object.assign(S,{goal:10,goals:new Set(),onb:false,favs:new Set(),done:new Set(),log:[],moods:[],grat:[],badges:new Set(),cycles:0,voice:hasSpeech,voiceName:'',rate:.85,bellF:220,hap:true,mvol:80,theme:'auto',name:'',savedMix:null,sampleAdded:false,remind:false,remindAt:'08:00'});syncRemind();allMoods=allGrat=allHistory=false;fCat=fDur=0;fq='';$('q').value='';$('moodNote').value='';$('gIn').value='';$('moodRec').style.display='none';fSel.clear();mSel=0;document.querySelectorAll('.mb').forEach(b=>b.setAttribute('aria-pressed','false'));renderFeels();settingsSync();renderOnb();renderAll();show('today');toast('All local data cleared');};
+$('reset').onclick=()=>{if(!confirm('Delete all practice history, journal entries, favorites, saved mixes and settings? This cannot be undone without a backup.'))return;stopAllPractice();Object.assign(S,{goal:10,goals:new Set(),onb:false,favs:new Set(),done:new Set(),log:[],moods:[],grat:[],badges:new Set(),cycles:0,voice:hasSpeech,voiceName:'',rate:.85,bellF:220,hap:true,mvol:80,theme:'auto',name:'',savedMix:null,sampleAdded:false,remind:false,remindAt:'08:00'});syncRemind();allMoods=allGrat=allHistory=false;fCat=fDur=0;fq='';$('q').value='';$('moodNote').value='';$('gIn').value='';$('moodRec').style.display='none';fSel.clear();mSel=0;document.querySelectorAll('.mb').forEach(b=>b.setAttribute('aria-pressed','false'));renderFeels();settingsSync();renderOnb();renderAll();show('today');KEEP.put('.last',null);KEEP.put('.damaged',null);toast('All local data cleared');};
 // Visual and interaction layer. Reuse all original session, audio and storage functions.
 const dialog=$('playerDialog'), mini=$('miniPlayer');
 function syncMini(){
@@ -714,6 +749,7 @@ $('setRemindAt').onchange=e=>{S.remindAt=validClock(e.target.value);e.target.val
 window.ssRemindBlocked=()=>{S.remind=false;$('setRemind').checked=false;$('setRemindAt').disabled=true;syncRemind();save();toast('Allow notifications for Stillspace in Android settings to get reminders');};
 if(window.Stillspace){$('privacyNote').textContent='Entries and preferences stay in this app on your phone. No account or app server is used. Export a backup before clearing app storage, uninstalling or switching phones. Spoken guidance uses your phone\'s speech engine.';if(minsOn(dk())>0)notePracticed();}
 settingsSync();renderOnb();renderPats();renderPresets();renderTPre();renderFeels();renderAll();show('today');tRender();
+if(saveTrouble)toast(saveTrouble==='lost'?'Your saved entries could not be read. The damaged copy was kept on this device.':'The last save was damaged, so the copy before it was used.');
 window.addEventListener('resize',()=>{if(tab==='journal')drawMood();});
 
 // 3.1 polish: expose the current tab to CSS so other tabs get a compact header.

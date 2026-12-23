@@ -17,12 +17,14 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.*;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+import java.io.File;
 import java.io.OutputStream;
 import java.util.Calendar;
 import java.util.Locale;
@@ -36,6 +38,7 @@ public class Main extends Activity {
     WebView web;
     FrameLayout container;
     TextToSpeech voice;
+    Saves saves;
     ValueCallback<Uri[]> picker;
     String export;
     boolean appDark, ttsReady, systemNight;
@@ -49,6 +52,7 @@ public class Main extends Activity {
     public void onCreate(Bundle state) {
         super.onCreate(state);
         systemNight = appDark = night();
+        saves = new Saves(new File(getFilesDir(), "save"));
         web = new WebView(this);
         container = new FrameLayout(this);
         container.addView(web);
@@ -109,6 +113,7 @@ public class Main extends Activity {
             if (!"en".equals(locale.getLanguage()) || voice.isLanguageAvailable(locale) < TextToSpeech.LANG_AVAILABLE)
                 locale = Locale.US;
             voice.setLanguage(locale);
+            preferPhoneVoice(locale);
             String text;
             float rate;
             synchronized (Main.this) {
@@ -127,6 +132,21 @@ public class Main extends Activity {
         return new AlertDialog.Builder(this, appDark
             ? android.R.style.Theme_DeviceDefault_Dialog_Alert
             : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert).setTitle("Stillspace");
+    }
+
+    // Some voices are made on a server. If the phone also has one of its own for this language, use that.
+    void preferPhoneVoice(Locale locale) {
+        try {
+            Voice now = voice.getVoice();
+            if (now == null || !now.isNetworkConnectionRequired()) return;
+            for (Voice v : voice.getVoices()) {
+                if (!v.isNetworkConnectionRequired() && v.getLocale().getLanguage().equals(locale.getLanguage())
+                    && !v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) {
+                    voice.setVoice(v);
+                    return;
+                }
+            }
+        } catch (RuntimeException ignored) { } // some speech engines cannot list their voices
     }
 
     void speakNow(String text, float rate) {
@@ -177,6 +197,10 @@ public class Main extends Activity {
             synchronized (Main.this) { pendingText = null; }
             if (ttsReady) voice.stop();
         }
+        // Journal, history and settings, kept in the app's private folder.
+        @JavascriptInterface public String loadText(String name) { return saves.read(name); }
+        @JavascriptInterface public boolean saveText(String name, String text) { return saves.write(name, text); }
+        @JavascriptInterface public boolean removeText(String name) { return saves.remove(name); }
         @JavascriptInterface public boolean night() { return Main.this.night(); }
         // WebView has no screen wake lock, so keep the screen on while a timer, breathing or guided session runs.
         @JavascriptInterface public void awake(boolean on) {
