@@ -40,3 +40,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" Stillspace.apk SHA256SUMS --title "Stillspace $GITHUB_REF_NAME" --notes "Download Stillspace.apk for Android 8 or later. Use a current Android System WebView. English voice guidance uses your Android speech engine."
+
+  refresh-apps:
+    needs: build
+    if: ${{ startsWith(github.ref, 'refs/tags/') }}
+    uses: theraghavraman/apps/.github/workflows/request-refresh.yml@main
+    permissions: {}
+    secrets:
+      APPS_REFRESH_TOKEN: ${{ secrets.APPS_REFRESH_TOKEN }}
